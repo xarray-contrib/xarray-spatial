@@ -1791,7 +1791,7 @@ def surface_direction(
     Examples
     --------
     A single source at the centre of a flat 3x3 grid.  Each pixel reports
-    the compass bearing back toward that source:
+    its compass bearing relative to that source:
 
     .. sourcecode:: python
 
