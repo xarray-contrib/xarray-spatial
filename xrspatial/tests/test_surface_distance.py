@@ -1154,18 +1154,6 @@ def test_docstring_notes_geodesic_is_numpy_only(func):
     )
 
 
-def test_geodesic_rejects_dask():
-    """The documented geodesic limitation matches what the code does."""
-    if da is None:
-        pytest.skip("dask not installed")
-
-    source = np.zeros((4, 4), dtype=np.float64)
-    source[1, 1] = 1.0
-    elev = np.zeros((4, 4), dtype=np.float64)
-    raster = _make_raster(source, backend='dask+numpy', chunks=(2, 2))
-    elevation = _make_raster(elev, backend='dask+numpy', chunks=(2, 2))
-
-
 # ---------------------------------------------------------------------------
 # Reference parity — golden values from scipy.sparse.csgraph.dijkstra
 # ---------------------------------------------------------------------------
@@ -1818,7 +1806,6 @@ def test_direction_docstring_example_matches_output():
     np.testing.assert_allclose(result.values, expected, rtol=1e-6)
 
 
-# ---------------------------------------------------------------------------
 def test_invalid_dims():
     """A raster whose dims do not match x/y is rejected by name."""
     source = _make_raster(np.zeros((3, 3))).rename({'y': 'x', 'x': 'y'})
