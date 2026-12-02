@@ -1063,10 +1063,6 @@ class XrsSpatialDataArrayAccessor:
         from .hydro import basin
         return basin(self._obj, **kwargs)
 
-    def basins(self, **kwargs):
-        from .hydro import basins
-        return basins(self._obj, **kwargs)
-
     def sink(self, **kwargs):
         from .hydro import sink
         return sink(self._obj, **kwargs)
@@ -1305,9 +1301,9 @@ class XrsSpatialDataArrayAccessor:
         from .zonal import hypsometric_integral
         return hypsometric_integral(zones, self._obj, **kwargs)
 
-    def crop(self, zones, zones_ids, **kwargs):
+    def crop(self, zones, zone_ids, **kwargs):
         from .zonal import crop
-        return crop(zones, self._obj, zones_ids, **kwargs)
+        return crop(zones, self._obj, zone_ids, **kwargs)
 
     def clip_polygon(self, geometry, **kwargs):
         from .polygon_clip import clip_polygon
@@ -1863,10 +1859,6 @@ class XrsSpatialDatasetAccessor:
         from .hydro import basin
         return basin(self._obj, **kwargs)
 
-    def basins(self, **kwargs):
-        from .hydro import basins
-        return basins(self._obj, **kwargs)
-
     def sink(self, **kwargs):
         from .hydro import sink
         return sink(self._obj, **kwargs)
@@ -2362,7 +2354,6 @@ _DOC_SOURCE_OVERRIDES = {
     'flow_direction': 'flow_direction_d8',
     'flow_accumulation': 'flow_accumulation_d8',
     'basin': 'basin_d8',
-    'basins': 'basins_d8',
     'watershed': 'watershed_d8',
     'snap_pour_point': 'snap_pour_point_d8',
     'flow_path': 'flow_path_d8',
@@ -2379,7 +2370,9 @@ def _delegated_doc(method_name):
     """Return the docstring to surface for an accessor method, or None."""
     if method_name == 'min_observable_height':
         from .experimental.min_observable_height import min_observable_height
-        return min_observable_height.__doc__
+        return ('Experimental: not part of the 1.x LTS surface, and its '
+                'signature or output may change in a minor release.\n\n'
+                + (min_observable_height.__doc__ or ''))
     import xrspatial
     source_name = _DOC_SOURCE_OVERRIDES.get(method_name, method_name)
     func = getattr(xrspatial, source_name, None)

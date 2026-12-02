@@ -535,6 +535,47 @@ def test_target_values():
     assert sd[0, 1] == pytest.approx(2.0, abs=1e-5)
 
 
+@pytest.mark.parametrize("backend",
+                         ['numpy', 'cupy', 'dask+numpy', 'dask+cupy'])
+@pytest.mark.parametrize("func",
+                         [surface_distance, surface_allocation,
+                          surface_direction])
+# 1.5 keeps the dask pad below the (3, 3) chunk size so the bounded
+# map_overlap route runs; np.inf takes the iterative tile route.
+@pytest.mark.parametrize("max_distance", [1.5, np.inf])
+def test_target_values_none_matches_empty_list(backend, func, max_distance):
+    """target_values=None means the same thing as [] on every backend.
+
+    The proximity trio and cost_distance already accept None; issue #3712
+    reported that the surface_* trio raised a numba TypingError instead.
+    """
+    source = np.zeros((6, 6), dtype=np.float64)
+    source[0, 0] = 1.0
+    source[5, 5] = 3.0
+    elev = np.arange(36, dtype=np.float64).reshape(6, 6) * 0.5
+
+    raster = _make_raster(source, backend)
+    elevation = _make_raster(elev, backend)
+
+    with_none = _compute(func(raster, elevation, target_values=None,
+                              max_distance=max_distance))
+    with_empty = _compute(func(raster, elevation, target_values=[],
+                               max_distance=max_distance))
+
+    # An all-NaN comparison would pass vacuously.
+    assert np.isfinite(with_none).any()
+    np.testing.assert_allclose(with_none, with_empty, equal_nan=True)
+
+
+def test_target_values_default_is_not_mutable():
+    """The public signatures must not carry a mutable default."""
+    import inspect
+
+    for func in (surface_distance, surface_allocation, surface_direction):
+        default = inspect.signature(func).parameters['target_values'].default
+        assert default is None, f"{func.__name__} has a mutable default"
+
+
 # ---------------------------------------------------------------------------
 # Tests — connectivity
 # ---------------------------------------------------------------------------
@@ -920,6 +961,44 @@ def test_geodesic_basic():
     # Cardinal neighbours should be ~111 km (1 degree at equator)
     for pos in [(0, 1), (2, 1), (1, 0), (1, 2)]:
         assert 100000 < sd[pos] < 130000  # roughly 100-130 km
+
+
+def test_geodesic_direction_initial_bearing_at_high_latitude():
+    """Compare the direction to the initial bearing on a sphere."""
+    source = np.zeros((3, 3))
+    source[0, 2] = 1
+    raster = xr.DataArray(
+        source, dims=['y', 'x'],
+        coords={'y': [61., 60., 59.], 'x': [-1., 0., 1.]},
+    )
+    elevation = xr.zeros_like(raster)
+
+    result = surface_direction(raster, elevation, method='geodesic')
+
+    # Initial spherical bearing from (0 E, 60 N) to (1 E, 61 N).
+    assert result.values[1, 1] == pytest.approx(25.78, abs=0.01)
+    assert result.values[1, 2] == 360  # due north
+    assert result.values[0, 2] == 0  # the target itself
+
+
+def test_geodesic_direction_uses_curvilinear_coordinates():
+    """Use geographic coordinates even when they disagree with grid indices."""
+    raster = xr.DataArray(
+        [[0, 0], [0, 1]], dims=['y', 'x'],
+        coords={
+            'y': [0, 1], 'x': [0, 1],
+            'latitude': (('y', 'x'), [[1., 2.], [0., 0.]]),
+            'longitude': (('y', 'x'), [[179., -179.], [-179., 179.]]),
+        },
+    )
+    elevation = xr.zeros_like(raster)
+    result = surface_direction(
+        raster, elevation, method='geodesic', max_distance=250_000,
+    )
+
+    # The target is to the west across the antimeridian, despite its column.
+    assert result.values[1, 0] == pytest.approx(270)
+    assert np.isnan(result.values[0, 1])  # beyond the distance cutoff
 
 
 # ---------------------------------------------------------------------------

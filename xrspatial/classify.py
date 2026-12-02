@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import cmath
-import functools
 import warnings
 from functools import partial
 from typing import List, Optional
@@ -329,7 +328,7 @@ def reclassify(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html # noqa
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py # noqa
 
     Examples
     --------
@@ -513,7 +512,7 @@ def quantile(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#Quantiles # noqa
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py # noqa
 
     Examples
     --------
@@ -803,35 +802,7 @@ def _run_dask_cupy_natural_break(agg, num_sample, k):
     return out
 
 
-def _natural_breaks_legacy_order(func):
-    """Bridge the pre-1.0 ``natural_breaks`` parameter order.
-
-    The old signature was ``(agg, num_sample, name, k)``. The new order is
-    ``(agg, k, num_sample, name)`` to match ``quantile`` and
-    ``maximum_breaks``. Legacy callers always passed ``k`` as a keyword
-    (it was the last parameter), so a call that supplies ``k=`` together
-    with a second positional argument is using the old order: that
-    positional is the old ``num_sample``. Remap it and warn.
-    """
-    @functools.wraps(func)
-    def wrapper(agg, *args, **kwargs):
-        if 'k' in kwargs and len(args) >= 1 and 'num_sample' not in kwargs:
-            warnings.warn(
-                "natural_breaks parameter order changed to "
-                "(agg, k, num_sample, name) to match the other "
-                "classifiers. Passing num_sample positionally is "
-                "deprecated; pass num_sample=... instead.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            kwargs['num_sample'] = args[0]
-            args = args[1:]
-        return func(agg, *args, **kwargs)
-    return wrapper
-
-
 @supports_dataset
-@_natural_breaks_legacy_order
 def natural_breaks(agg: xr.DataArray,
                    k: int = 5,
                    num_sample: Optional[int] = 20000,
@@ -873,7 +844,7 @@ def natural_breaks(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#NaturalBreaks # noqa
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py # noqa
         - jenks: https://github.com/perrygeo/jenks/blob/master/jenks.pyx
 
     Examples
@@ -1011,7 +982,7 @@ def equal_interval(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#EqualInterval # noqa
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py # noqa
         - scikit-learn: https://scikit-learn.org/stable/auto_examples/classification/plot_classifier_comparison.html#sphx-glr-auto-examples-classification-plot-classifier-comparison-py # noqa
 
     Examples
@@ -1112,7 +1083,7 @@ def std_mean(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#StdMean
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py
 
     Examples
     --------
@@ -1255,7 +1226,7 @@ def head_tail_breaks(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#HeadTailBreaks
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py
 
     Examples
     --------
@@ -1370,7 +1341,7 @@ def percentiles(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#Percentiles
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py
 
     Examples
     --------
@@ -1536,7 +1507,7 @@ def maximum_breaks(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#MaximumBreaks
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py
 
     Examples
     --------
@@ -1706,7 +1677,7 @@ def box_plot(agg: xr.DataArray,
 
     References
     ----------
-        - PySAL: https://pysal.org/mapclassify/_modules/mapclassify/classifiers.html#BoxPlot
+        - PySAL: https://github.com/pysal/mapclassify/blob/main/mapclassify/classifiers.py
 
     Examples
     --------

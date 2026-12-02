@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import math
-import warnings
 from functools import partial
 from math import isnan
 
@@ -101,9 +100,10 @@ def _check_kernel_vs_raster_memory(kernel, rows, cols, func_name, chunks=None,
 
     ``itemsize`` is the byte width of the dtype the focal internals
     compute in.  Since #2805 ``apply`` and ``focal_stats`` preserve
-    float64 input (``_promote_float``), so callers must pass 8 for
-    float64 rasters; ``hotspots`` always computes in float32 and uses
-    the default of 4 (issue #3223).
+    float64 input, and since #3684 32/64-bit integer input is widened to
+    float64 too (``_promote_float``), so callers must pass 8 for those
+    rasters; ``hotspots`` always computes in float32 and uses the
+    default of 4 (issue #3223).
     """
     krows, kcols = kernel.shape
     pad_h = krows // 2
@@ -150,36 +150,6 @@ def _apply_per_band(band_func, agg, *args, **kwargs):
         band = agg.isel({band_dim: i})
         slices.append(band_func(band, *args, **kwargs))
     return xr.concat(slices, dim=band_dim)
-
-
-def _resolve_raster_alias(agg, raster, func_name):
-    """Support the deprecated ``raster=`` keyword for the first argument.
-
-    The focal public functions standardised their first parameter on
-    ``agg`` to match the rest of the library.  ``apply`` and ``hotspots``
-    historically named it ``raster``; this shim keeps that keyword working
-    while emitting a ``DeprecationWarning``.
-    """
-    if raster is not None:
-        if agg is not None:
-            raise TypeError(
-                f"{func_name}() got both 'agg' and the deprecated 'raster' "
-                f"argument; pass the input as 'agg' only."
-            )
-        warnings.warn(
-            f"{func_name}(): the 'raster' argument is deprecated and will be "
-            f"removed in a future release; use 'agg' instead.",
-            DeprecationWarning,
-            # stacklevel=3 points the warning at the caller:
-            # caller -> public func (apply/hotspots) -> this helper.
-            stacklevel=3,
-        )
-        return raster
-    if agg is None:
-        raise TypeError(
-            f"{func_name}() missing required argument: 'agg'"
-        )
-    return agg
 
 
 # TODO: Make convolution more generic with numba first-class functions.
@@ -372,7 +342,8 @@ def mean(agg, passes=1, excludes=None, name='mean', boundary='nan'):
         for each data variable.
         2D aggregate array of filtered values.
         The input float dtype is preserved (float64 in, float64 out);
-        integer inputs are promoted to float32, matching ``apply`` and
+        bool and 8/16-bit integer inputs are promoted to float32 and
+        32/64-bit integers to float64, matching ``apply`` and
         ``focal_stats``.
 
     Examples
@@ -466,8 +437,9 @@ def mean(agg, passes=1, excludes=None, name='mean', boundary='nan'):
                          coords=agg.coords,
                          attrs=agg.attrs)
 
-    # Preserve the input float dtype, promoting ints to float32 -- the same
-    # contract as apply() / focal_stats() (#2769) and convolve_2d() (#1096).
+    # Preserve the input float dtype, promoting narrow ints to float32 and
+    # wide ints to float64 (#3684) -- the same contract as apply() /
+    # focal_stats() (#2769) and convolve_2d() (#1096).
     # Cast excludes to the working dtype so value matching behaves the same
     # on every backend (issue #3214).
     fdtype = _promote_float(agg.data.dtype)
@@ -626,8 +598,8 @@ def _apply_dask_cupy(data, kernel, func, boundary='nan'):
     return out
 
 
-def apply(agg=None, kernel=None, func=None, name='focal_apply',
-          boundary='nan', *, raster=None):
+def apply(agg, kernel=None, func=None, name='focal_apply',
+          boundary='nan'):
     """
     Returns custom function applied array using a user-created window.
 
@@ -665,9 +637,6 @@ def apply(agg=None, kernel=None, func=None, name='focal_apply',
     -------
     agg : xarray.DataArray of same type as `agg`
         2D aggregate array of filtered values.
-
-    .. deprecated::
-        The ``raster`` keyword argument is deprecated; use ``agg``.
 
     Examples
     --------
@@ -753,8 +722,6 @@ def apply(agg=None, kernel=None, func=None, name='focal_apply',
            [2. , 2. , 2. , 1.5]])
     Dimensions without coordinates: y, x
     """
-    agg = _resolve_raster_alias(agg, raster, 'apply')
-
     _validate_raster(agg, func_name='apply', name='agg', ndim=(2, 3))
 
     if func is None:
@@ -780,7 +747,8 @@ def apply(agg=None, kernel=None, func=None, name='focal_apply',
 
     rows, cols = agg.shape[-2], agg.shape[-1]
     # Budget for the dtype the internals will actually compute in:
-    # 8 bytes/cell for float64 input, 4 otherwise (issue #3223).
+    # 8 bytes/cell for float64 and 32/64-bit int input, 4 otherwise
+    # (issues #3223, #3684).
     itemsize = np.dtype(_promote_float(agg.dtype)).itemsize
     _check_kernel_vs_raster_memory(kernel, rows, cols, func_name='apply',
                                    chunks=getattr(agg.data, 'chunks', None),
@@ -1433,7 +1401,8 @@ def focal_stats(agg,
 
     rows, cols = agg.shape[-2], agg.shape[-1]
     # Budget for the dtype the internals will actually compute in:
-    # 8 bytes/cell for float64 input, 4 otherwise (issue #3223).
+    # 8 bytes/cell for float64 and 32/64-bit int input, 4 otherwise
+    # (issues #3223, #3684).
     itemsize = np.dtype(_promote_float(agg.dtype)).itemsize
     _check_kernel_vs_raster_memory(kernel, rows, cols, func_name='focal_stats',
                                    chunks=getattr(agg.data, 'chunks', None),
@@ -1735,8 +1704,7 @@ def _hotspots_cupy(raster, kernel, boundary='nan'):
     return out
 
 
-def hotspots(agg=None, kernel=None, name='hotspots', boundary='nan', *,
-             raster=None):
+def hotspots(agg, kernel=None, name='hotspots', boundary='nan'):
     """
     Identify statistically significant hot spots and cold spots in an
     input raster using the Getis-Ord Gi* statistic. To be a
@@ -1791,9 +1759,6 @@ def hotspots(agg=None, kernel=None, name='hotspots', boundary='nan', *,
     hotspots_agg : xarray.DataArray of same type as `agg`
         2D array of hotspots with values indicating confidence level.
 
-    .. deprecated::
-        The ``raster`` keyword argument is deprecated; use ``agg``.
-
     Examples
     --------
     .. sourcecode:: python
@@ -1815,8 +1780,6 @@ def hotspots(agg=None, kernel=None, name='hotspots', boundary='nan', *,
                [  0,   0,   0,   0,   0,   0]], dtype=int8)
         Dimensions without coordinates: dim_0, dim_1
     """
-
-    agg = _resolve_raster_alias(agg, raster, 'hotspots')
 
     _validate_raster(agg, func_name='hotspots', name='agg', ndim=(2, 3))
 
