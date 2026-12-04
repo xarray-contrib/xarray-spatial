@@ -30,6 +30,7 @@ Reference
    reproject
    resample
    surface
+   spatial_autocorrelation
    templates
    terrain_metrics
    utilities

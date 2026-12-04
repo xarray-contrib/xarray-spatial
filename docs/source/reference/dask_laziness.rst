@@ -80,6 +80,9 @@ Focal operations
    * - ``hotspots``
      - Fully lazy
      - Global mean/std/count stay lazy; degenerate-input check fires at compute
+   * - ``experimental.moran``
+     - Fully lazy
+     - Lazy global reductions and one-cell overlap; returns a scalar DataArray
 
 
 Classification
