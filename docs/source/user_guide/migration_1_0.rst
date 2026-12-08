@@ -9,8 +9,9 @@ deprecated. Each one warned with a ``DeprecationWarning`` that named its
 replacement; from 1.0.0 the old spelling raises ``TypeError`` (for keyword
 arguments) or ``AttributeError`` / ``ImportError`` (for functions).
 
-Everything else on the public surface is unchanged. If your code ran on
-0.10.20 without warnings, it runs on 1.0.0.
+Two bug fixes also change what some calls return; see `Changed results`_
+below. Everything else on the public surface is unchanged. If your code ran
+on 0.10.20 without warnings, it still runs on 1.0.0.
 
 Removed aliases
 ===============
@@ -53,7 +54,7 @@ Removed aliases
      - ``da.xrs.plot(...)``
      - 0.10.0
    * - ``owa(criterion_weights=...)``
-     - ``owa(weights=...)``
+     - ``owa(weights=...)``. ``weights`` is now required.
      - 0.10.7
 
 Two private helpers also lost old spellings: the VRT writer's ``vrt_path=``
@@ -61,6 +62,23 @@ and ``crs_wkt=`` (now ``path=`` and ``crs=``) and the GPU reader's
 ``gpu='auto'`` / ``gpu='strict'`` (now ``on_gpu_failure=``). Neither was
 part of the public surface; ``open_geotiff`` takes ``gpu=True`` and
 ``on_gpu_failure='auto'|'strict'`` as before.
+
+Changed results
+===============
+
+Neither of these had a deprecation warning, so the check in the next section
+will not find them.
+
+- ``convolve_2d``, ``convolution_2d``, ``focal.mean``, ``focal.apply`` and
+  ``focal_stats`` promote ``int32``, ``uint32``, ``int64`` and ``uint64``
+  rasters to ``float64``. 0.10.x promoted them to ``float32``, which lost
+  precision for values above 2**24. The output dtype for those inputs is
+  now ``float64`` and working memory doubles. Narrower integers still go
+  to ``float32`` and float inputs keep their dtype.
+- ``surface_direction(method='geodesic')`` returns the initial great-circle
+  bearing to the target. 0.10.x computed the bearing from row and column
+  offsets, which was wrong away from the equator and across the
+  antimeridian. Planar results are unchanged.
 
 Finding the old spellings
 =========================

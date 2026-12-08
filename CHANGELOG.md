@@ -2,6 +2,43 @@
 -----------
 
 
+### Version 1.0.0rc1 - 2026-12-08
+
+First release candidate for 1.0.0. Install it with `pip install --pre xarray-spatial`.
+
+#### Breaking changes
+The aliases that 0.10.x deprecated are removed. Old spellings now raise `TypeError`, `AttributeError` or `ImportError`. See the 0.x to 1.0 migration page in the user guide for the full table.
+- hydro: remove `basins`, `hydro.basins`, `basins_d8` and `.xrs.basins()`; use `basin`, `basin_d8` and `.xrs.basin()` (#3767)
+- zonal: remove `crop(zones_ids=...)`; use `zone_ids=` (#3767)
+- focal: remove the `raster=` keyword on `focal.apply` and `hotspots`; use `agg=`, now the required first parameter (#3767)
+- classify: remove the positional `num_sample` remap in `natural_breaks`; pass `num_sample=` by keyword (#3767)
+- rasterize: remove `use_cuda=`; use `gpu=` (#3766)
+- reproject: remove `src_vertical_crs=` and `tgt_vertical_crs=`; use `source_vertical_crs=` and `target_vertical_crs=` (#3766)
+- mcda: remove `owa(criterion_weights=...)`; use `weights=`, which is now required (#3766)
+- geotiff: remove `plot_geotiff`; use `da.xrs.plot(...)` (#3768)
+- geotiff: remove `open_geotiff(mask_nodata=...)`, `name=` and `mask_and_scale=`; use `masked=`, `default_name=` and `unpack=` (#3768)
+- convolution, focal: int32, uint32, int64 and uint64 rasters are promoted to float64 instead of float32, so `convolve_2d`, `convolution_2d`, `focal.mean`, `focal.apply` and `focal_stats` return float64 for those inputs and no longer lose precision above 2**24 (#3764)
+- surface_direction: `method='geodesic'` returns initial great-circle bearings; results change away from the equator and across the antimeridian (#3770)
+
+#### New features
+- public API: add `__all__` to `xrspatial` and export `gci`, `ebbi`, `nbr2`, `ndmi`, `true_color`, `hotspots`, `focal_stats`, `worley` and `focal_apply` at the top level; a test keeps the README feature matrix and `__all__` in sync (#3765)
+- surface_distance: accept `target_values=None` in `surface_distance`, `surface_allocation` and `surface_direction`, matching the proximity functions (#3718)
+
+#### Bug fixes and improvements
+- surface_distance: grow the Dijkstra heap on demand; dense target rasters could overflow it and corrupt memory (#3728)
+- surface_direction: fix bearings on chunked dask input, where every tile but the top-left measured from the wrong origin (#3728)
+- surface_distance: add golden-value tests against scipy csgraph and document the per-backend tie-break in `surface_allocation` and `surface_direction` (#3730)
+- surface_distance: document backend support and the NumPy-only geodesic method, and add runnable examples (#3724)
+- docs: add the 1.x stability policy, the 0.x to 1.0 migration page and an `.xrs` accessor reference (#3761)
+- docs: fix the broken links reported by the weekly linkcheck (#3771)
+- docs: fix a stale Datashader sentence in the surface user guide (#3772)
+- benchmarks: fix the CuPy availability guard (#3758)
+- tests: match urllib3 with its version bound in the install_requires test (#3769)
+
+#### Thanks
+Thanks to @umrndem for the geodesic bearing fix (#3770) and @aelde for the benchmark guard fix (#3758).
+
+
 ### Version 0.10.20 - 2026-10-26
 
 #### Bug fixes and improvements
