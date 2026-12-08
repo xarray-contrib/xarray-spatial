@@ -394,6 +394,7 @@ For a broader catalog of spectral indices and sensor-specific band combinations,
 | [Apply](xrspatial/focal.py) `focal_apply` | Applies a custom function over a sliding neighborhood window | Standard | 🔼 | 🔼 | 🔼 | 🔼 |
 | [Hotspots](xrspatial/focal.py) | Identifies statistically significant spatial clusters using Getis-Ord Gi* | Getis & Ord 1992 | ✅ | 🔼 | 🔼 | 🔼 |
 | [Emerging Hotspots](xrspatial/emerging_hotspots.py) | Classifies time-series hot/cold spot trends using Gi* and Mann-Kendall | Getis & Ord 1992, Mann 1945 | 🔼 | 🔼 | 🔼 | 🔼 |
+| [Global Moran's I](xrspatial/experimental/moran.py) `experimental.moran` | Global autocorrelation with rook/queen contiguity weights | Moran 1950 | 🧪 | 🧪 | 🧪 | 🧪 |
 | [Mean](xrspatial/focal.py) | Computes the mean value within a sliding neighborhood window | Standard | ✅ | 🔼 | 🔼 | 🔼 |
 | [Focal Statistics](xrspatial/focal.py) `focal_stats` | Computes summary statistics over a sliding neighborhood window | Standard | ✅ | 🔼 | 🔼 | 🔼 |
 | [Bilateral](xrspatial/bilateral.py) | Feature-preserving smoothing via bilateral filtering | Tomasi & Manduchi 1998 | 🔼 | 🔼 | 🔼 | 🔼 |
