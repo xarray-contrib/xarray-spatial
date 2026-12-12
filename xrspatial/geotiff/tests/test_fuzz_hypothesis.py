@@ -7,8 +7,8 @@ Three property groups:
    equality and attrs preservation.
 
 2. IFD layout permutations via ``make_minimal_tiff``: assert ``open_geotiff``
-   returns a valid array, or raises ``ValueError`` / ``TypeError`` from the
-   geotiff module. Never bare ``IndexError`` / ``struct.error`` /
+   returns a valid array, or raises a documented parse/unsupported-feature
+   error from the geotiff module. Never bare ``IndexError`` / ``struct.error`` /
    ``UnicodeDecodeError``.
 
 3. Single-byte mutation: flip one byte in a valid TIFF at a Hypothesis-chosen
@@ -40,6 +40,10 @@ from .conftest import make_minimal_tiff  # noqa: E402
 # the strategy generated something we should reject explicitly, or there's
 # a real bug.
 ALLOWED_PARSE_EXCEPTIONS = (ValueError, TypeError)
+
+# open_geotiff also deliberately refuses unsupported layouts, such as
+# non-affine GCP tiepoints, rather than returning incorrect coordinates.
+ALLOWED_OPEN_EXCEPTIONS = ALLOWED_PARSE_EXCEPTIONS + (NotImplementedError,)
 
 # Codecs safe for round-trip on every dtype in our strategy. 'jpeg' is
 # explicitly rejected on write (see _VALID_COMPRESSIONS docstring); 'lerc' and
@@ -176,7 +180,8 @@ def test_ifd_layout_typed_errors_only(spec):
     """make_minimal_tiff variations parse cleanly or raise a typed exception.
 
     The reader is allowed to refuse any specific combination with a
-    ValueError/TypeError; what is not allowed is a bare IndexError,
+    documented parse or unsupported-layout error; what is not allowed is
+    a bare IndexError,
     struct.error, UnicodeDecodeError, or anything else that suggests we
     walked off the end of the byte buffer without checking.
     """
@@ -200,7 +205,7 @@ def test_ifd_layout_typed_errors_only(spec):
 
     try:
         da = open_geotiff(io.BytesIO(tiff_bytes))
-    except ALLOWED_PARSE_EXCEPTIONS:
+    except ALLOWED_OPEN_EXCEPTIONS:
         return  # Typed refusal -- acceptable.
     except Exception as exc:
         pytest.fail(
@@ -244,6 +249,8 @@ _CORPUS = [(label, make_minimal_tiff(**kw)) for kw, label in _CORPUS_SPECS]
 # These offsets are specific to the le_strip_f32 layout; the other corpus
 # entries will exercise the same code with different offsets, and that's
 # fine -- the example just guarantees we cover the regression each run.
+# A corrupt tiepoint can become a deliberately unsupported non-affine warp.
+@example(offset_frac=0.4453125, new_byte=12)
 @example(offset_frac=102 / 198, new_byte=0x00)
 @example(offset_frac=110 / 198, new_byte=0x00)
 @example(offset_frac=122 / 198, new_byte=0x00)
@@ -274,7 +281,7 @@ def test_single_byte_mutation_typed_errors(label, base_tiff, offset_frac, new_by
 
     try:
         da = open_geotiff(io.BytesIO(bytes(mutated)))
-    except ALLOWED_PARSE_EXCEPTIONS:
+    except ALLOWED_OPEN_EXCEPTIONS:
         return
     except (MemoryError, OverflowError):
         # Header field could decode to an absurd dimension/offset. We treat
