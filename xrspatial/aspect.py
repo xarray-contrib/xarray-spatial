@@ -447,6 +447,14 @@ def aspect(agg: xr.DataArray,
     if method == 'planar':
         warn_if_unit_mismatch(agg, func_name='aspect')
         cellsize_x, cellsize_y = get_dataarray_resolution(agg)
+        # The row gradient follows array order, while the y coordinate may
+        # increase northward or southward.  Negate the signed y spacing so
+        # aspect remains the downhill compass direction in either ordering.
+        y_coord = agg.coords.get(agg.dims[-2])
+        if y_coord is not None and y_coord.ndim == 1 and y_coord.size > 1:
+            y_step = float(y_coord.values[1] - y_coord.values[0])
+            if np.isfinite(y_step) and y_step != 0:
+                cellsize_y = -abs(cellsize_y) * np.sign(y_step)
         mapper = ArrayTypeFunctionMapping(
             numpy_func=_run_numpy,
             dask_func=_run_dask_numpy,

@@ -147,6 +147,25 @@ def test_boundary_no_nan_edges(boundary, elevation_raster_no_nans):
         np_result.data, da_result.data.compute(), equal_nan=True, rtol=1e-5)
 
 
+def test_aspect_is_invariant_to_y_coordinate_order():
+    """Ascending and descending y coordinates describe the same slope."""
+    y_ascending = np.arange(5, dtype=float) * 10.0
+    x = np.arange(5, dtype=float)
+    ascending = xr.DataArray(
+        np.broadcast_to(y_ascending[:, None], (5, 5)),
+        coords={"y": y_ascending, "x": x}, dims=("y", "x"))
+
+    y_descending = y_ascending[::-1]
+    descending = xr.DataArray(
+        np.broadcast_to(y_descending[:, None], (5, 5)),
+        coords={"y": y_descending, "x": x}, dims=("y", "x"))
+
+    np.testing.assert_allclose(aspect(ascending).data[2, 2], 180.0)
+    np.testing.assert_allclose(aspect(descending).data[2, 2], 180.0)
+    np.testing.assert_allclose(northness(ascending).data[2, 2], -1.0)
+    np.testing.assert_allclose(northness(descending).data[2, 2], -1.0)
+
+
 def test_boundary_invalid():
     data = np.ones((4, 5), dtype=np.float32)
     agg = create_test_raster(data)
