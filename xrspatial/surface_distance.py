@@ -50,9 +50,9 @@ except ImportError:
 from xrspatial.cost_distance import _heap_pop, _heap_push
 from xrspatial.dataset_support import supports_dataset
 from xrspatial.proximity import _vectorized_calc_direction
-from xrspatial.utils import (_dask_task_name_kwargs, _validate_raster, cuda_args,
-                             get_dataarray_resolution, has_cuda_and_cupy, is_cupy_array,
-                             is_dask_cupy, ngjit)
+from xrspatial.utils import (_coord_step_sign, _dask_task_name_kwargs, _validate_raster,
+                             cuda_args, get_dataarray_resolution, has_cuda_and_cupy,
+                             is_cupy_array, is_dask_cupy, ngjit)
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -364,27 +364,6 @@ def _dijkstra_geodesic(elev_data, height, width, max_distance,
 # ---------------------------------------------------------------------------
 # Post-processing helpers
 # ---------------------------------------------------------------------------
-
-
-def _coord_step_sign(raster, dim):
-    """Sign of the step along *dim* as the array index increases.
-
-    Returns -1.0 for a descending coordinate (the north-up convention on
-    the y axis), +1.0 otherwise.  Rasters without a usable coordinate on
-    *dim* fall back to +1.0, which is index order.
-
-    The axis is assumed monotonic, the same assumption ``calc_res``
-    already makes when it divides the coordinate span by ``n - 1``.
-    """
-    if dim not in raster.coords:
-        return 1.0
-    values = np.asarray(raster.coords[dim].values)
-    if values.ndim != 1 or values.size < 2:
-        return 1.0
-    if not np.issubdtype(values.dtype, np.number):
-        return 1.0
-    step = float(values[-1]) - float(values[0])
-    return -1.0 if step < 0 else 1.0
 
 
 def _init_arrays(H, W):
