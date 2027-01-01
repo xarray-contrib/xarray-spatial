@@ -700,7 +700,8 @@ def _coord_step_sign(raster, dim, default=1.0):
 
     Returns -1.0 for a descending coordinate (the north-up convention on
     the y axis) and +1.0 for an ascending one.  Rasters without a usable
-    coordinate on *dim* return *default*: +1.0 is index order, and a
+    coordinate on *dim* (missing, non-numeric, a single value, or one
+    whose ends are equal or NaN) return *default*: +1.0 is index order, and a
     caller that wants a bare array read as north-up passes ``-1.0`` for
     the y axis.
 
@@ -715,6 +716,8 @@ def _coord_step_sign(raster, dim, default=1.0):
     if not np.issubdtype(values.dtype, np.number):
         return default
     step = float(values[-1]) - float(values[0])
+    if not np.isfinite(step) or step == 0:
+        return default
     return -1.0 if step < 0 else 1.0
 
 

@@ -342,6 +342,20 @@ def test_hillshade_without_coords_is_north_up():
                     atol=1e-6, equal_nan=True)
 
 
+def test_hillshade_reads_axes_by_position_not_name():
+    """Orientation comes from the last two dims whatever they are called
+    (issue #3778)."""
+    rng = np.random.default_rng(3778)
+    north_up = _north_up_raster(rng.random((10, 12)) * 100)
+    renamed = north_up.rename(y='northing', x='easting')
+    flipped = renamed.sortby('northing')
+    expected = hillshade(north_up).data
+    assert_allclose(hillshade(renamed).data, expected,
+                    atol=1e-6, equal_nan=True)
+    assert_allclose(hillshade(flipped).sortby('northing', ascending=False).data,
+                    expected, atol=1e-6, equal_nan=True)
+
+
 def test_hillshade_negative_res_attr_does_not_flip():
     """Orientation comes from the coordinates; a signed ``res`` attribute
     such as (10, -10) only supplies the cell size (issue #3778)."""

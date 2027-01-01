@@ -347,3 +347,8 @@ def test_coord_step_sign_falls_back_to_default():
     labelled = xr.DataArray(np.zeros((2, 5)), dims=['y', 'x'],
                             coords={'y': ['b', 'a'], 'x': np.arange(5.0)})
     assert utils._coord_step_sign(labelled, 'y', default=-1.0) == -1.0
+
+    for values in ([5.0, 5.0], [np.nan, 1.0]):
+        degenerate = xr.DataArray(np.zeros((2, 5)), dims=['y', 'x'],
+                                  coords={'y': values, 'x': np.arange(5.0)})
+        assert utils._coord_step_sign(degenerate, 'y', default=-1.0) == -1.0
