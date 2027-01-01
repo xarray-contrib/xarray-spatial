@@ -13,7 +13,8 @@ import xarray as xr
 from numba import cuda
 
 from .gpu_rtx import has_rtx
-from .utils import (_boundary_to_dask, _pad_array, _validate_boundary,
+from .utils import (_boundary_to_dask, _coord_step_sign, _pad_array,
+                    _validate_boundary,
                     _validate_raster, _validate_scalar,
                     calc_cuda_dims, get_dataarray_resolution,
                     has_cuda_and_cupy, is_cupy_array, is_cupy_backed,
@@ -28,6 +29,12 @@ def _horn_hillshade(data, cellsize_x, cellsize_y, sin_alt, cos_alt,
     """Hillshade using Horn's method (weighted 8-neighbor Sobel kernel).
 
     Gradient kernel matches slope.py and GDAL gdaldem hillshade.
+
+    *cellsize_x* and *cellsize_y* are signed.  Positive values mean the
+    usual north-up layout: x rises with the column index and y falls with
+    the row index, so ``dz_dx`` is the eastward gradient and ``dz_dy`` the
+    northward one.  A negative value flips the matching gradient for a
+    raster stored the other way round (issue #3778).
     """
     rows, cols = data.shape
     out = np.empty(data.shape, dtype=np.float32)
@@ -47,7 +54,7 @@ def _horn_hillshade(data, cellsize_x, cellsize_y, sin_alt, cos_alt,
             dz_dy = ((g + 2 * h + i) - (a + 2 * b + c)) / (8 * cellsize_y)
 
             xx_plus_yy = dz_dx * dz_dx + dz_dy * dz_dy
-            shaded = (sin_alt + cos_alt * (dz_dy * cos_az - dz_dx * sin_az)) \
+            shaded = (sin_alt - cos_alt * (dz_dx * sin_az + dz_dy * cos_az)) \
                 / math.sqrt(1.0 + xx_plus_yy)
             if shaded < 0.0:
                 shaded = 0.0
@@ -121,7 +128,7 @@ def _gpu_calc_numba(
         dz_dy = ((g + 2.0 * h + ii) - (a + 2.0 * b + c)) / (8.0 * cellsize_y)
 
         xx_plus_yy = dz_dx * dz_dx + dz_dy * dz_dy
-        shaded = (sin_alt + cos_alt * (dz_dy * cos_az - dz_dx * sin_az)) \
+        shaded = (sin_alt - cos_alt * (dz_dx * sin_az + dz_dy * cos_az)) \
             / math.sqrt(1.0 + xx_plus_yy)
 
         if shaded < 0.0:
@@ -227,6 +234,16 @@ def hillshade(agg: xr.DataArray,
         for each data variable.
         2D aggregate array of illumination values.
 
+    Notes
+    -----
+    ``azimuth`` is a compass bearing, so the result depends on which way
+    the raster's axes run. The direction is read from the coordinates of
+    the last two dimensions: a descending y coordinate means row 0 is
+    north, an ascending one means row 0 is south, and likewise for x.
+    A raster without coordinates on a dimension is treated as north-up
+    (row 0 north, column 0 west). This applies to the default Horn
+    path; ``shadows=True`` uses the separate ray-traced code.
+
     References
     ----------
         - GDAL gdaldem hillshade: https://gdal.org/programs/gdaldem.html
@@ -263,6 +280,13 @@ def hillshade(agg: xr.DataArray,
     _validate_boundary(boundary)
 
     cellsize_x, cellsize_y = get_dataarray_resolution(agg)
+    # The azimuth is a compass bearing, so the kernels need to know which
+    # way each axis runs.  They take signed cell sizes, positive for the
+    # north-up layout (x ascending, y descending); a raster without
+    # coordinates is treated as north-up (issue #3778).
+    cellsize_x = abs(cellsize_x) * _coord_step_sign(agg, agg.dims[-1])
+    cellsize_y = -abs(cellsize_y) * _coord_step_sign(
+        agg, agg.dims[-2], default=-1.0)
 
     # numpy case
     if isinstance(agg.data, np.ndarray):

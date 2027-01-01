@@ -323,3 +323,27 @@ def test_canvas_like_removed_3451_3640():
     assert "datashader" not in sys.modules, (
         "importing xrspatial.utils should not load datashader."
     )
+
+
+def test_coord_step_sign():
+    y = np.arange(4) * 10.0
+    x = np.arange(5) * 10.0
+    agg = xr.DataArray(np.zeros((4, 5)), dims=['y', 'x'],
+                       coords={'y': y[::-1], 'x': x})
+    assert utils._coord_step_sign(agg, 'y') == -1.0
+    assert utils._coord_step_sign(agg, 'x') == 1.0
+    assert utils._coord_step_sign(agg.sortby('y'), 'y') == 1.0
+
+
+def test_coord_step_sign_falls_back_to_default():
+    bare = xr.DataArray(np.zeros((4, 5)), dims=['y', 'x'])
+    assert utils._coord_step_sign(bare, 'y') == 1.0
+    assert utils._coord_step_sign(bare, 'y', default=-1.0) == -1.0
+
+    single = xr.DataArray(np.zeros((1, 5)), dims=['y', 'x'],
+                          coords={'y': [3.0], 'x': np.arange(5.0)})
+    assert utils._coord_step_sign(single, 'y', default=-1.0) == -1.0
+
+    labelled = xr.DataArray(np.zeros((2, 5)), dims=['y', 'x'],
+                            coords={'y': ['b', 'a'], 'x': np.arange(5.0)})
+    assert utils._coord_step_sign(labelled, 'y', default=-1.0) == -1.0

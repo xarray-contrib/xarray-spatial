@@ -97,38 +97,41 @@ def test_hillshade_resolution_sensitivity():
 
 
 def _horn_reference(data, cellsize_x, cellsize_y, azimuth, altitude):
-    """Pure-numpy Horn's method reference for testing.
+    """Lambertian hillshade for a north-up array (row 0 is north).
 
-    Computes gradients with the 8-neighbor Sobel kernel and applies the
-    GDAL hillshade formula.
+    Written from the geometry instead of from the kernel's algebra, so a
+    sign slip in the kernel cannot be copied here (issue #3778): build the
+    unit surface normal from Horn's eastward and northward gradients, then
+    take its dot product with the unit vector pointing at the sun.
     """
-    az_rad = azimuth * np.pi / 180.
-    alt_rad = altitude * np.pi / 180.
+    north = data[:-2]
+    south = data[2:]
+    dz_dnorth = ((north[:, :-2] + 2 * north[:, 1:-1] + north[:, 2:])
+                 - (south[:, :-2] + 2 * south[:, 1:-1] + south[:, 2:])
+                 ) / (8 * cellsize_y)
+    west = data[:, :-2]
+    east = data[:, 2:]
+    dz_deast = ((east[:-2] + 2 * east[1:-1] + east[2:])
+                - (west[:-2] + 2 * west[1:-1] + west[2:])
+                ) / (8 * cellsize_x)
 
-    # Horn / Sobel kernel gradients (same as GDAL gdaldem)
-    a = data[2:, :-2]
-    b = data[2:, 1:-1]
-    c = data[2:, 2:]
-    d = data[1:-1, :-2]
-    f = data[1:-1, 2:]
-    g = data[:-2, :-2]
-    h = data[:-2, 1:-1]
-    i = data[:-2, 2:]
-
-    dz_dx = ((c + 2 * f + i) - (a + 2 * d + g)) / (8 * cellsize_x)
-    dz_dy = ((g + 2 * h + i) - (a + 2 * b + c)) / (8 * cellsize_y)
-
-    xx_plus_yy = dz_dx**2 + dz_dy**2
-    shaded = (
-        np.sin(alt_rad) + np.cos(alt_rad) * (dz_dy * np.cos(az_rad) - dz_dx * np.sin(az_rad))
-    ) / np.sqrt(1 + xx_plus_yy)
-    return np.clip(shaded, 0.0, 1.0)
+    # (east, north, up) components
+    normal = np.stack([-dz_deast, -dz_dnorth, np.ones_like(dz_deast)])
+    normal /= np.linalg.norm(normal, axis=0)
+    az_rad = np.deg2rad(azimuth)
+    alt_rad = np.deg2rad(altitude)
+    sun = np.array([np.cos(alt_rad) * np.sin(az_rad),
+                    np.cos(alt_rad) * np.cos(az_rad),
+                    np.sin(alt_rad)])
+    return np.clip(np.tensordot(sun, normal, axes=1), 0.0, 1.0)
 
 
 def test_hillshade_gdal_equivalence():
     """
-    Verify that _run_numpy matches the GDAL hillshade formula with
-    Horn's method (weighted 8-neighbor Sobel kernel) for gradients.
+    Verify that _run_numpy matches a Lambertian reference built on
+    Horn's method (weighted 8-neighbor Sobel kernel) gradients.  A bare
+    array is read as north-up.  See test_hillshade_matches_gdaldem for
+    the comparison against real GDAL output.
     """
     rng = np.random.default_rng(99)
     data = rng.random((20, 20)).astype(np.float32) * 500
@@ -183,6 +186,170 @@ def test_hillshade_horn_vs_central_diff():
         f"Expected meaningful difference between Horn and central-diff, "
         f"got max diff {max_diff}"
     )
+
+
+# 8x8 DEM and the interior of `gdaldem hillshade` (GDAL 3.11.4) run on it
+# as a north-up GeoTIFF with 10 m x 20 m cells.  gdaldem writes
+# 1 + 254 * shade as uint8.
+_GDAL_DEM_3778 = np.array([
+    [0, 60, 108, 136, 139, 120, 86, 49],
+    [25, 82, 129, 155, 159, 142, 110, 76],
+    [50, 100, 140, 164, 169, 157, 133, 106],
+    [75, 113, 144, 165, 172, 167, 155, 140],
+    [100, 123, 144, 159, 169, 174, 175, 176],
+    [125, 132, 141, 151, 164, 179, 196, 212],
+    [150, 142, 139, 144, 160, 185, 216, 249],
+    [175, 154, 141, 142, 160, 194, 237, 283]], dtype=np.float32)
+
+_GDAL_HILLSHADE_3778 = {
+    (225, 25): np.array([
+        [147, 147, 120, 1, 1, 1],
+        [153, 165, 166, 1, 1, 1],
+        [156, 182, 199, 119, 1, 1],
+        [154, 196, 217, 198, 95, 1],
+        [113, 195, 220, 208, 164, 96],
+        [1, 116, 207, 195, 166, 130]]),
+    (0, 45): np.array([
+        [70, 87, 161, 228, 130, 112],
+        [71, 78, 132, 224, 144, 134],
+        [82, 77, 103, 191, 195, 192],
+        [114, 88, 84, 128, 220, 254],
+        [197, 126, 85, 91, 128, 168],
+        [227, 193, 107, 80, 87, 108]]),
+    (315, 45): np.array([
+        [182, 195, 239, 144, 2, 1],
+        [184, 192, 226, 170, 23, 5],
+        [193, 192, 206, 206, 102, 79],
+        [215, 199, 191, 209, 241, 227],
+        [252, 215, 189, 198, 224, 239],
+        [152, 206, 204, 194, 198, 207]]),
+}
+
+
+def _north_up_raster(data, cellsize_x=10.0, cellsize_y=10.0):
+    rows, cols = data.shape
+    return xr.DataArray(
+        data, dims=['y', 'x'],
+        coords={'y': np.arange(rows)[::-1] * cellsize_y,
+                'x': np.arange(cols) * cellsize_x})
+
+
+@pytest.mark.parametrize("azimuth,altitude", list(_GDAL_HILLSHADE_3778))
+def test_hillshade_matches_gdaldem(azimuth, altitude):
+    """North-up hillshade agrees with real gdaldem output (issue #3778)."""
+    raster = _north_up_raster(_GDAL_DEM_3778, cellsize_x=10.0, cellsize_y=20.0)
+    result = hillshade(raster, azimuth=azimuth, angle_altitude=altitude)
+    scaled = 1 + 254 * result.data[1:-1, 1:-1]
+    assert_allclose(scaled, _GDAL_HILLSHADE_3778[(azimuth, altitude)],
+                    atol=1.0)
+
+
+# 45 degree planes on a north-up grid with 10 m cells: name -> (elevation
+# as a function of (x, y) ground coordinates, azimuth the slope faces).
+_FACING_3778 = {
+    'north': (lambda x, y: -y, 0),
+    'east': (lambda x, y: -x, 90),
+    'south': (lambda x, y: y, 180),
+    'west': (lambda x, y: x, 270),
+}
+
+_LAYOUTS_3778 = {
+    'north_up': lambda r: r,
+    'y_ascending': lambda r: r.sortby('y'),
+    'x_descending': lambda r: r.sortby('x', ascending=False),
+    'both_flipped': lambda r: r.sortby('y').sortby('x', ascending=False),
+}
+
+_BACKENDS_3778 = [
+    'numpy',
+    pytest.param('dask+numpy', marks=dask_array_available),
+    pytest.param('cupy', marks=cuda_and_cupy_available),
+    pytest.param('dask+cupy',
+                 marks=[dask_array_available, cuda_and_cupy_available]),
+]
+
+
+def _to_backend(raster, backend):
+    data = raster.data
+    if 'cupy' in backend:
+        import cupy
+        data = cupy.asarray(data)
+    if 'dask' in backend:
+        import dask.array as da
+        data = da.from_array(data, chunks=(4, 4))
+    return raster.copy(data=data)
+
+
+def _to_numpy(result):
+    data = result.data
+    if hasattr(data, 'compute'):
+        data = data.compute()
+    if hasattr(data, 'get'):
+        data = data.get()
+    return np.asarray(data)
+
+
+@pytest.mark.parametrize("backend", _BACKENDS_3778)
+@pytest.mark.parametrize("layout", list(_LAYOUTS_3778))
+@pytest.mark.parametrize("facing", list(_FACING_3778))
+def test_hillshade_slope_faces_the_sun(facing, layout, backend):
+    """A 45 degree slope is fully lit by a sun at 45 degrees on the side
+    it faces and dark from the opposite side, however the raster is
+    stored (issue #3778)."""
+    surface, facing_azimuth = _FACING_3778[facing]
+    y = np.arange(9)[::-1] * 10.0
+    x = np.arange(9) * 10.0
+    xx, yy = np.meshgrid(x, y)
+    raster = xr.DataArray(surface(xx, yy), dims=['y', 'x'],
+                          coords={'y': y, 'x': x})
+    raster = _to_backend(_LAYOUTS_3778[layout](raster), backend)
+
+    lit = _to_numpy(hillshade(raster, azimuth=facing_azimuth,
+                              angle_altitude=45))
+    dark = _to_numpy(hillshade(raster, azimuth=(facing_azimuth + 180) % 360,
+                               angle_altitude=45))
+    side = _to_numpy(hillshade(raster, azimuth=(facing_azimuth + 90) % 360,
+                               angle_altitude=45))
+
+    interior = (slice(1, -1), slice(1, -1))
+    assert_allclose(lit[interior], 1.0, atol=1e-6)
+    assert_allclose(dark[interior], 0.0, atol=1e-6)
+    assert_allclose(side[interior], 0.5, atol=1e-6)
+
+
+@pytest.mark.parametrize("layout", ['y_ascending', 'x_descending',
+                                    'both_flipped'])
+@pytest.mark.parametrize("azimuth", [0, 45, 225, 315])
+def test_hillshade_independent_of_storage_order(layout, azimuth):
+    """The same surface gives the same shading at the same location
+    whichever way its axes are stored (issue #3778)."""
+    rng = np.random.default_rng(3778)
+    north_up = _north_up_raster(rng.random((12, 15)) * 100,
+                                cellsize_x=10.0, cellsize_y=20.0)
+    expected = hillshade(north_up, azimuth=azimuth)
+    result = hillshade(_LAYOUTS_3778[layout](north_up), azimuth=azimuth)
+    assert_allclose(result.sortby('y', ascending=False).sortby('x').data,
+                    expected.data, atol=1e-6, equal_nan=True)
+
+
+def test_hillshade_without_coords_is_north_up():
+    """A DataArray with no coordinates is read as north-up (issue #3778)."""
+    rng = np.random.default_rng(3778)
+    data = rng.random((10, 12)) * 10
+    bare = xr.DataArray(data, dims=['y', 'x'])
+    north_up = _north_up_raster(data, cellsize_x=1.0, cellsize_y=1.0)
+    assert_allclose(hillshade(bare).data, hillshade(north_up).data,
+                    atol=1e-6, equal_nan=True)
+
+
+def test_hillshade_negative_res_attr_does_not_flip():
+    """Orientation comes from the coordinates; a signed ``res`` attribute
+    such as (10, -10) only supplies the cell size (issue #3778)."""
+    rng = np.random.default_rng(3778)
+    north_up = _north_up_raster(rng.random((10, 12)) * 100)
+    signed = north_up.assign_attrs(res=(10.0, -10.0))
+    assert_allclose(hillshade(signed).data, hillshade(north_up).data,
+                    atol=1e-6, equal_nan=True)
 
 
 @dask_array_available
